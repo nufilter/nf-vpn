@@ -435,6 +435,7 @@ def admin_kb():
         [("📰 تغییرات (مینی‌اپ news)", "a:cl"), ("👥 ربات گروه کامنت‌ها", "a:grp")],
         [("🖼 عکس شروع برنامه", "a:pimg"), ("🏞 پس‌زمینه‌های برنامه", "a:bg")],
         [("📡 اسکنر IP تمیز", "a:scan"), ("⭐ اشتراک پولی", "a:vip")],
+        [("🛠 جمنای، تبلیغات، اینستا + پشتیبان پنل‌ها", "a:fix")],
         [("📤 فرستادن اپ توی کانال", "a:post"), ("🧹 پاک‌سازی دستگاه‌های قدیمی", "a:clean")],
         [("🔄 به‌روزرسانی", "adm"), ("🏠 منو", "home")],
     ])
@@ -538,6 +539,92 @@ async def admin_cb(chat_id, uid, msg_id, act):
         await bot.send(chat_id, "⭐ <b>اشتراک پولی</b> (بخش «اشتراک من» توی برنامه)\n\n🔗 لینک دکمه‌ی خرید: " + esc(url) +
                        "\n\n📋 مزایا:\n" + (esc(txt) if txt else "<i>متن پیش‌فرض برنامه</i>"),
                        kb([[("🔗 تغییر لینک", "a:vip:url"), ("📋 تغییر مزایا", "a:vip:text")], [("⬅️ برگشت", "adm")]]))
+        return
+    elif act == "fix" or act.startswith("fix:"):
+        import mcihosts, panelfix
+        pl = mcihosts.panels()
+
+        def pname(i):
+            return "پنل %d (<code>%s</code>)" % (i + 1, esc(pl[i][0]))
+        if act in ("fix:go", "fix:rsall") or act.startswith("fix:rs:"):
+            if act == "fix:go":
+                q = ("🛠 روی <b>همه‌ی پنل‌ها</b> (%d تا) اعمال بشه؟\n\nاول از هر پنل پشتیبان گرفته می‌شه. بعد: گوگل/جمنای و اینستاگرام از WARP، "
+                     "تبلیغات و ردیاب‌ها بسته، sniffing روشن. هسته‌ی Xray و نودها چند ثانیه ری‌استارت می‌شن. اگه هسته یا نودی بالا نیاد، "
+                     "خودش برمی‌گرده به پشتیبان.") % len(pl)
+                yes = "a:fix:goyes"
+            elif act == "fix:rsall":
+                q, yes = "↩️ <b>همه‌ی پنل‌ها</b> برگردن به پشتیبان اولیه (کانفیگ هسته و هاست‌ها، دقیقاً همون حالتی که قبل از تغییرات ربات بود)؟", "a:fix:rsyes:all"
+            else:
+                i = int(act.rsplit(":", 1)[1])
+                q, yes = "↩️ " + pname(i) + " برگرده به پشتیبان اولیه (کانفیگ هسته و هاست‌ها)؟", "a:fix:rsyes:%d" % i
+            await bot.send(chat_id, q, kb([[("✅ آره", yes)], [("❌ نه", "a:fix")]]))
+            return
+        if act == "fix:bk":
+            out = []
+            for i, (name, p) in enumerate(pl):
+                try:
+                    path = await panelfix.backup(p)
+                    out.append("✅ " + pname(i))
+                    for a in C.ADMIN_IDS:
+                        try:
+                            await bot.send_document(a, path, filename=os.path.basename(path), caption="💾 پشتیبان " + esc(name))
+                        except Exception:
+                            pass
+                except Exception as e:
+                    out.append("❌ " + pname(i) + ": " + esc(str(e)[:200]))
+            await bot.send(chat_id, "💾 <b>پشتیبان</b>\n" + "\n".join(out or ["هیچ پنلی نیست."]), kb([[("⬅️ برگشت", "a:fix")]]))
+            return
+        if act == "fix:goyes":
+            await bot.send(chat_id, "⏳ دارم انجام می‌دم؛ هر پنل حدود یه دقیقه طول می‌کشه…")
+            out = []
+            for i, (name, p) in enumerate(pl):
+                try:
+                    ok, why = await panelfix.apply(p)
+                    out.append(("✅ " if ok else "⚠️ ") + pname(i) + ("" if ok else ": " + esc(why)))
+                except Exception as e:
+                    out.append("❌ " + pname(i) + ": " + esc(str(e)[:200]))
+            await bot.send(chat_id, "🛠 <b>نتیجه</b>\n" + "\n".join(out or ["هیچ پنلی نیست."]), kb([[("⬅️ برگشت", "a:fix")]]))
+            return
+        if act.startswith("fix:rsyes:"):
+            w = act.rsplit(":", 1)[1]
+            idx = range(len(pl)) if w == "all" else [int(w)]
+            await bot.send(chat_id, "⏳ دارم برمی‌گردونم…")
+            out = []
+            for i in idx:
+                if i >= len(pl):
+                    continue
+                name, p = pl[i]
+                _, data = panelfix.base_backup(p.url)
+                if not data:
+                    out.append("❌ " + pname(i) + ": پشتیبانی نداره")
+                    continue
+                try:
+                    _, nodes = await panelfix.health(p)
+                except Exception:
+                    nodes = {}
+                try:
+                    await panelfix.restore(p, data)
+                    bad = await panelfix._wait_ok(p, nodes)
+                    out.append(("✅ " if not bad else "⚠️ ") + pname(i) + ("" if not bad else ": " + esc(bad)))
+                except Exception as e:
+                    out.append("❌ " + pname(i) + ": " + esc(str(e)[:200]))
+            await bot.send(chat_id, "↩️ <b>برگردوندن به پشتیبان اولیه</b>\n" + "\n".join(out), kb([[("⬅️ برگشت", "a:fix")]]))
+            return
+        t = ("🛠 <b>جمنای، کپچا، تبلیغات، اینستا</b>\n\n"
+             "• گوگل و جمنای (و کپچای گوگل) از Cloudflare WARP\n• اینستاگرام از WARP (مشکل بی‌صدا بودن کلیپ‌ها)\n"
+             "• بستن سرورهای تبلیغات و ردیاب (تبلیغ صوتی اسپاتیفای و ساندکلاد، تبلیغات گوگل)\n"
+             "• قبل از هر تغییر پشتیبان گرفته می‌شه؛ «پشتیبان اولیه» حالتِ قبل از اولین تغییر رباته و هیچ‌وقت پاک نمی‌شه.\n")
+        for i, (name, p) in enumerate(pl):
+            path, data = panelfix.base_backup(p.url)
+            t += "\n🖥 " + pname(i) + " — " + (("💾 پشتیبان اولیه: " + time.strftime("%Y-%m-%d %H:%M", time.localtime(data["at"]))) if data else "بدون پشتیبان")
+        if not pl:
+            t += "\n❌ هیچ پنلی نیست (پنل‌ها از منوی اسکنر ← کانفیگ‌های فستلی همراه اول اضافه می‌شن)."
+        rows = [[("💾 پشتیبان‌گیری از همه", "a:fix:bk")], [("🛠 اعمال روی همه‌ی پنل‌ها", "a:fix:go")]]
+        rows += [[("↩️ برگردوندن پنل %d به پشتیبان اولیه" % (i + 1), "a:fix:rs:%d" % i)] for i in range(len(pl)) if panelfix.base_backup(pl[i][1].url)[1]]
+        if len(pl) > 1:
+            rows.append([("↩️ برگردوندن همه به پشتیبان اولیه", "a:fix:rsall")])
+        rows.append([("⬅️ برگشت", "adm")])
+        await bot.send(chat_id, t, kb(rows))
         return
     elif act == "scan" or act.startswith("scan:"):
         import scanner
