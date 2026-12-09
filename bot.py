@@ -2212,16 +2212,22 @@ async def maintenance():
 async def auto_fix_loop():
     """Once per panel, by itself: back up the panel (file sent to the admins), then apply the fixes (Gemini/captcha and
     Instagram via WARP, ad blocking). Panels added later get it too. Off with the switch in the 🛠 menu."""
-    import mcihosts, panelfix
-    await asyncio.sleep(60)
+    await asyncio.sleep(20)
     while True:
         try:
+            import mcihosts, panelfix
+            log.info("auto fix: checking %d panels", len(mcihosts.panels()))
             done = set(json.loads(db.get_setting("fix_auto_done", "[]") or "[]"))
             if db.get_setting("fix_auto", "1") != "0":
                 for name, p in mcihosts.panels():
                     if p.url in done:
                         continue
                     lines = []
+                    for a in C.ADMIN_IDS:
+                        try:
+                            await bot.send(a, "⏳ دارم از <code>%s</code> پشتیبان می‌گیرم و تغییرات رو اعمال می‌کنم (۱ تا ۲ دقیقه)…" % esc(name))
+                        except TgError:
+                            pass
                     try:
                         await panelfix.backup(p)
                         base = panelfix.base_backup(p.url)[0]
