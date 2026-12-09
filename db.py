@@ -488,6 +488,15 @@ def clean_ip_count(kind, ip, days=3):
     return (r and r["n"]) or 0
 
 
+def clean_recent_reports(kind, asn, limit=30, days=7):
+    """The newest scan reports of one operator, newest first: [[ip, …] in the app's order (best first), …]."""
+    since = int(time.time()) - days * 86400
+    reps = _q("SELECT device, at FROM clean_reports WHERE kind=? AND asn=? AND at>=? GROUP BY device, at "
+              "ORDER BY at DESC, MAX(id) DESC LIMIT ?", (kind, asn, since, limit))
+    return [[r["ip"] for r in _q("SELECT ip FROM clean_reports WHERE device=? AND at=? AND kind=? ORDER BY id", (g["device"], g["at"], kind))]
+            for g in reps]
+
+
 def clean_summary(days=3):
     """[(kind, asn, isp, reports, people, [(ip, people, ping), …])] for the admin."""
     since = int(time.time()) - days * 86400

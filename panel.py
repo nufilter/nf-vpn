@@ -58,6 +58,16 @@ class Panel:
     async def create_admin(self, name, password):
         return await self.api("POST", "/api/admin", {"username": name, "password": password, "is_sudo": False})
 
+    # ---------- hosts (Host Settings: the address/SNI each inbound is shown with) ----------
+    async def get_hosts(self):
+        """{inbound tag: [host, …]} exactly as the panel keeps it."""
+        js = await self.api("GET", "/api/hosts")
+        return js if isinstance(js, dict) else {}
+
+    async def set_hosts(self, hosts):
+        """Replaces ALL hosts: always send back the full dict from get_hosts() with only your changes in it."""
+        return await self.api("PUT", "/api/hosts", hosts)
+
     # ---------- users ----------
     async def inbounds(self):
         if not self._inbounds or time.time() - self._inbounds_at > 600:

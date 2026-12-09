@@ -541,6 +541,33 @@ async def admin_cb(chat_id, uid, msg_id, act):
         return
     elif act == "scan" or act.startswith("scan:"):
         import scanner
+        if act in ("scan:mci", "scan:mcion", "scan:mcirun"):
+            import mcihosts
+            if act == "scan:mcion":
+                db.set_setting("mci_hosts_on", "0" if mcihosts.enabled() else "1")
+            note = ""
+            if act == "scan:mcirun":
+                try:
+                    st, ch = await mcihosts.update(freevpn.FREE, force=True)
+                    note = "\n\n" + _mci_text(st, ch)
+                except Exception as e:
+                    note = "\n\n❌ " + esc(str(e)[:300])
+            try:
+                sl, picked = await mcihosts.status(freevpn.FREE)
+                t = ("📶 <b>کانفیگ‌های فستلی همراه اول</b> — " + ("✅ روشن" if mcihosts.enabled() else "⏸ خاموش") + "\n\n"
+                     "بعد از هر اسکن فستلیِ همراه اول، از ۴ اسکن آخر، ۲ IP اولِ لیستِ هر کدوم (فقط رنج <code>90.98</code>) "
+                     "می‌شینه جای آدرس ۸ هاستی از Host Settings پنل که آدرسشون یه IP با <code>90.98</code> هست.\n\n"
+                     "<b>هاست‌های پنل (اسلات‌ها):</b>\n" +
+                     ("\n".join("%d. %s — <code>%s</code>" % (i + 1, esc(r), a) for i, (r, a) in enumerate(sl)) or
+                      "❌ هیچ هاستی با آدرس 90.98.x.x پیدا نشد. توی پنل، آدرس ۸ هاست فستلی رو یه بار دستی بذار روی یه IP از 90.98 تا ربات بشناسدشون.") +
+                     "\n\n<b>IPهای انتخاب‌شده از اسکن‌ها:</b>\n" +
+                     ("\n".join("<code>%s</code>" % ip for ip in picked) or "هنوز اسکن همراه اولی با IP 90.98 نیومده.") + note)
+            except Exception as e:
+                t = "📶 <b>کانفیگ‌های فستلی همراه اول</b>\n\n❌ " + esc(str(e)[:300]) + note
+            await bot.send(chat_id, t, kb([[("🔄 آپدیت همین الان", "a:scan:mcirun")],
+                                           [("⏸ خاموش کردن" if mcihosts.enabled() else "▶️ روشن کردن", "a:scan:mcion")],
+                                           [("⬅️ اسکنر", "a:scan")]]))
+            return
         asks = {"scan:cf": ("__scancf", "☁️ لینک کانفیگ <b>کلودفلر</b> رو بفرست (vless / vmess / trojan).\n"
                                          "اسکنر کلودفلر با این کانفیگ IPها رو واقعاً تست می‌کنه. کاربرها فقط «کانفیگ NF VPN» می‌بینن، خود کانفیگ نشون داده نمی‌شه.\n\nبرای لغو /cancel"),
                 "scan:dom": ("__scandom", "🌐 دامنه‌ای که توی کانفیگ‌هات جای IP تمیز نشسته رو بفرست (الان: <code>" + esc(scanner.domain()) + "</code>).\n"
@@ -612,6 +639,7 @@ async def admin_cb(chat_id, uid, msg_id, act):
             rows.append([("🗑 حذف کانفیگ کلودفلر", "a:scan:cfdel")])
         rows += [[("🌐 تغییر دامنه", "a:scan:dom"), ("🔢 تعداد IP", "a:scan:n")],
                  [("📊 IPهای تمیز کاربرها", "a:scan:rep")],
+                 [("📶 کانفیگ‌های فستلی همراه اول (پنل)", "a:scan:mci")],
                  [("🔑 توکن کلودفلر", "a:scan:cftok"), ("🌐 دامنه‌ی DNS", "a:scan:cfname")],
                  [("🔍 وضعیت DNS", "a:scan:dns"), ("⏸ خاموش کردن DNS" if db.get_setting("cf_dns_on", "1") != "0" else "▶️ روشن کردن DNS", "a:scan:cfon")],
                  [("🔕 خاموش کردن گزارش‌ها" if db.get_setting("scan_notify", "1") != "0" else "🔔 روشن کردن گزارش‌ها", "a:scan:ntf")],
@@ -1837,9 +1865,41 @@ async def polling():
             await asyncio.sleep(3)
 
 
+def _mci_text(st, changes):
+    if st == "updated":
+        return "✅ IPهای پنل عوض شد:\n" + "\n".join("%s: <code>%s</code> ← <code>%s</code>" % (esc(r), n, o) for r, o, n in changes)
+    return {"same": "✔️ IPهای پنل همین الان هم به‌روزن.", "noip": "⚠️ هنوز IP 90.98 از اسکن‌های همراه اول نیومده.",
+            "noslot": "⚠️ هیچ هاستی با آدرس 90.98.x.x توی پنل پیدا نشد.", "off": "⏸ خاموشه.",
+            "wait": "⏳ کمتر از ۲ دقیقه پیش آپدیت شده."}.get(st, st)
+
+
+async def _mci_update():
+    """Runs in the background after an MCI Fastly scan, so the app's request isn't kept waiting on the panel."""
+    import mcihosts
+    try:
+        st, changes = await mcihosts.update(freevpn.FREE)
+    except Exception as e:
+        log.warning("mci hosts: %s", e)
+        st, changes = "error", []
+        t = "⚠️ آپدیت کانفیگ‌های فستلی همراه اول نشد: " + esc(str(e)[:300])
+    else:
+        if st != "updated":
+            return
+        t = "📶 <b>کانفیگ‌های فستلی همراه اول</b>\n" + _mci_text(st, changes)
+    if db.get_setting("scan_notify", "1") == "0" and st == "updated":
+        return
+    for a in C.ADMIN_IDS:
+        try:
+            await bot.send(a, t, kb([[("📶 وضعیت", "a:scan:mci")]]))
+        except TgError:
+            pass
+
+
 async def on_cleanips(kind, asn, isp, note, rows):
     """A user's scan found clean IPs: tell the admins, grouped by provider and operator."""
-    import scanner, cfdns
+    import scanner, cfdns, mcihosts
+    if kind == "fastly" and asn == mcihosts.MCI_ASN and mcihosts.enabled():
+        asyncio.create_task(_mci_update())
     dns = ""
     if kind == "fastly" and rows:  # the operator's record on the DNS name now points at its newest best IP
         try:
