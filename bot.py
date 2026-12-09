@@ -544,7 +544,7 @@ async def admin_cb(chat_id, uid, msg_id, act):
         if act == "scan:mci" or act.startswith("scan:mci"):
             import mcihosts
             if act == "scan:mcion":
-                db.set_setting("mci_hosts_on", "0" if mcihosts.enabled() else "1")
+                db.set_setting("mci_hosts_enabled", "0" if mcihosts.enabled() else "1")
             if act == "scan:mciadd":
                 if len(mcihosts.extra_panels()) >= mcihosts.MAX_EXTRA:
                     await bot.send(chat_id, "❌ بیشتر از این نمی‌شه پنل اضافه کرد؛ اول یکی رو حذف کن.", kb([[("⬅️ برگشت", "a:scan:mci")]]))
@@ -556,20 +556,7 @@ async def admin_cb(chat_id, uid, msg_id, act):
                 return
             if act.startswith("scan:mcidel:"):
                 mcihosts.remove_panel(int(act.rsplit(":", 1)[1] or -1))
-            if act == "scan:mcidom":
-                import cfdns
-                await bot.send(chat_id, "🌐 آدرس <b>همه‌ی کانفیگ‌های فستلیِ همه‌ی پنل‌ها</b> (هاست‌هایی که آدرسشون IP فستلیه) بشه "
-                                        "<code>" + esc(cfdns.name()) + "</code>؟\n\nSNI، هاست، پورت و اسم کانفیگ‌ها عوض نمی‌شه. "
-                                        "بعدش جابه‌جایی تک‌تک IPها توی پنل خاموش می‌شه، چون IPها از طریق DNS عوض می‌شن.",
-                               kb([[("✅ آره، انجام بده", "a:scan:mcidomok")], [("❌ نه", "a:scan:mci")]]))
-                return
             note = ""
-            if act == "scan:mcidomok":
-                import cfdns
-                res = await mcihosts.put_domain(cfdns.name())
-                note = "\n\n🌐 <b>" + esc(cfdns.name()) + "</b> روی کانفیگ‌ها:\n" + "\n".join(
-                    "🖥 %s: %s" % (esc(n), ("✅ %d هاست عوض شد" % x if x else "✔️ از قبل روی دامنه بود") if isinstance(x, int) else "❌ " + esc(x))
-                    for n, x in res)
             if act == "scan:mciips":
                 import cfdns
                 ips, res = await mcihosts.put_ips(cfdns.name())
@@ -604,8 +591,7 @@ async def admin_cb(chat_id, uid, msg_id, act):
             if len(t) > 4000:
                 t = t[:3990] + "…"
             off = 1 if freevpn.FREE else 0
-            rows = [[("🔄 آپدیت همین الان", "a:scan:mcirun")], [("🌐 گذاشتن ساب‌دامین روی کانفیگ‌های فستلی", "a:scan:mcidom")],
-                    [("↩️ برگردوندن ۸ IP به‌جای ساب‌دامین", "a:scan:mciips")],
+            rows = [[("🔄 آپدیت همین الان", "a:scan:mcirun")], [("↩️ برگردوندن ۸ IP به‌جای ساب‌دامین", "a:scan:mciips")],
                     [("➕ افزودن پنل", "a:scan:mciadd")]]
             rows += [[("🗑 حذف پنل %d (%s)" % (i + 1 + off, mcihosts.urlparse(p["url"]).hostname), "a:scan:mcidel:%d" % i)]
                      for i, p in enumerate(mcihosts.extra_panels())]

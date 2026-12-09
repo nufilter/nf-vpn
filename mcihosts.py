@@ -36,7 +36,8 @@ _cache = {}  # (url, user, password) -> Panel (keeps the login token)
 
 
 def enabled():
-    return db.get_setting("mci_hosts_on", "1") != "0"
+    # a new key: the old one was turned off by the (removed) "put the DNS name on the configs" button
+    return db.get_setting("mci_hosts_enabled", "1") != "0"
 
 
 def in_range(ip):
@@ -139,9 +140,26 @@ async def test_panel(url, user, pw):
 
 
 # ---------- updating ----------
+def _dns_name():
+    try:
+        import cfdns
+        return cfdns.name()
+    except Exception:
+        return ""
+
+
 async def _apply(panel, ips):
-    """Puts ips into this panel's slots. Returns (status, [(remark, old, new), …])."""
+    """Puts ips into this panel's slots. Returns (status, [(remark, old, new), …]).
+    Hosts whose address is the DNS name (left from the old "put the subdomain on the configs" button) get IPs back."""
     hosts = await panel.get_hosts()
+    dom, back, n = _dns_name(), [], 0
+    if dom:
+        for tag, lst in hosts.items():
+            for i, h in enumerate(lst or []):
+                if isinstance(h, dict) and str(h.get("address") or "").strip().lower().rstrip(".") == dom:
+                    back.append((h.get("remark") or tag, h["address"], ips[n % len(ips)]))
+                    hosts[tag][i]["address"] = ips[n % len(ips)]
+                    n += 1
     sl = slots(hosts)
     if not sl:
         return "noslot", []
@@ -149,7 +167,7 @@ async def _apply(panel, ips):
     # IPs already sitting in a slot stay where they are; new ones go into the slots of IPs that dropped out
     keep = set(ips)
     new = [ip for ip in ips if ip not in current]
-    changes = []
+    changes = back
     for tag, i, h in sl:
         if h["address"] in keep or not new:
             continue
@@ -204,31 +222,8 @@ def fastly_hosts(hosts, dom):
     return out
 
 
-async def put_domain(dom, plist=None):
-    """Sets the address of every Fastly host on every panel to dom (SNI, host, port… unchanged), then stops the
-    per-IP slot swapping (the DNS name does that job now). Returns [(panel name, changed count or error text)]."""
-    dom = dom.strip().lower().rstrip(".")
-    out = []
-    for name, p in (panels() if plist is None else plist):
-        try:
-            hosts = await p.get_hosts()
-            n = 0
-            for tag, i, h in fastly_hosts(hosts, dom):
-                if h.get("address") != dom:
-                    hosts[tag][i]["address"] = dom
-                    n += 1
-            if n:
-                await p.set_hosts(hosts)
-            out.append((name, n))
-        except Exception as e:
-            out.append((name, str(e)[:200]))
-    if any(isinstance(x, int) for _, x in out):
-        db.set_setting("mci_hosts_on", "0")
-    return out
-
-
 async def put_ips(dom, plist=None):
-    """Undoes put_domain: every host whose address is dom gets one of the 8 picked 90.98 IPs back (in turn), and the
+    """Every host whose address is dom gets one of the 8 picked 90.98 IPs back (in turn), and the
     per-IP slot swapping is turned on again. Returns (ips, [(panel name, changed count or error text)])."""
     dom = dom.strip().lower().rstrip(".")
     ips = pick()
@@ -249,7 +244,7 @@ async def put_ips(dom, plist=None):
             out.append((name, n))
         except Exception as e:
             out.append((name, str(e)[:200]))
-    db.set_setting("mci_hosts_on", "1")
+    db.set_setting("mci_hosts_enabled", "1")
     return ips, out
 
 
@@ -261,7 +256,7 @@ async def status():
     for name, p in panels():
         try:
             hs = await p.get_hosts()
-            sl = slots(hs) or [x for x in fastly_hosts(hs, dom) if x[2].get("address") == dom][:20]
+            sl = slots(hs) + [x for x in fastly_hosts(hs, dom) if x[2].get("address") == dom][:20]
             out.append((name, [(h.get("remark") or tag, h["address"]) for tag, _, h in sl]))
         except Exception as e:
             out.append((name, str(e)[:200]))
