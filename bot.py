@@ -570,6 +570,12 @@ async def admin_cb(chat_id, uid, msg_id, act):
                 note = "\n\n🌐 <b>" + esc(cfdns.name()) + "</b> روی کانفیگ‌ها:\n" + "\n".join(
                     "🖥 %s: %s" % (esc(n), ("✅ %d هاست عوض شد" % x if x else "✔️ از قبل روی دامنه بود") if isinstance(x, int) else "❌ " + esc(x))
                     for n, x in res)
+            if act == "scan:mciips":
+                import cfdns
+                ips, res = await mcihosts.put_ips(cfdns.name())
+                note = ("\n\n↩️ <b>IPها برگشتن روی کانفیگ‌ها</b> (به‌جای <code>" + esc(cfdns.name()) + "</code>):\n" + "\n".join(
+                    "🖥 %s: %s" % (esc(n), ("✅ %d هاست" % x if x else "✔️ هاستی روی دامنه نبود") if isinstance(x, int) else "❌ " + esc(x))
+                    for n, x in res)) if ips else "\n\n⚠️ هنوز IP 90.98 از اسکن‌های همراه اول نیومده؛ چیزی عوض نشد."
             if act == "scan:mcirun":
                 try:
                     st, res = await mcihosts.update(force=True)
@@ -599,6 +605,7 @@ async def admin_cb(chat_id, uid, msg_id, act):
                 t = t[:3990] + "…"
             off = 1 if freevpn.FREE else 0
             rows = [[("🔄 آپدیت همین الان", "a:scan:mcirun")], [("🌐 گذاشتن ساب‌دامین روی کانفیگ‌های فستلی", "a:scan:mcidom")],
+                    [("↩️ برگردوندن ۸ IP به‌جای ساب‌دامین", "a:scan:mciips")],
                     [("➕ افزودن پنل", "a:scan:mciadd")]]
             rows += [[("🗑 حذف پنل %d (%s)" % (i + 1 + off, mcihosts.urlparse(p["url"]).hostname), "a:scan:mcidel:%d" % i)]
                      for i, p in enumerate(mcihosts.extra_panels())]

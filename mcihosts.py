@@ -227,6 +227,32 @@ async def put_domain(dom, plist=None):
     return out
 
 
+async def put_ips(dom, plist=None):
+    """Undoes put_domain: every host whose address is dom gets one of the 8 picked 90.98 IPs back (in turn), and the
+    per-IP slot swapping is turned on again. Returns (ips, [(panel name, changed count or error text)])."""
+    dom = dom.strip().lower().rstrip(".")
+    ips = pick()
+    if not ips:
+        return [], []
+    out = []
+    for name, p in (panels() if plist is None else plist):
+        try:
+            hosts = await p.get_hosts()
+            n = 0
+            for tag, lst in hosts.items():
+                for i, h in enumerate(lst or []):
+                    if isinstance(h, dict) and str(h.get("address") or "").strip().lower().rstrip(".") == dom:
+                        hosts[tag][i]["address"] = ips[n % len(ips)]
+                        n += 1
+            if n:
+                await p.set_hosts(hosts)
+            out.append((name, n))
+        except Exception as e:
+            out.append((name, str(e)[:200]))
+    db.set_setting("mci_hosts_on", "1")
+    return ips, out
+
+
 async def status():
     """([(panel name, [(remark, address)] or error text)], picked IPs) for the admin menu."""
     import cfdns
