@@ -541,32 +541,55 @@ async def admin_cb(chat_id, uid, msg_id, act):
         return
     elif act == "scan" or act.startswith("scan:"):
         import scanner
-        if act in ("scan:mci", "scan:mcion", "scan:mcirun"):
+        if act == "scan:mci" or act.startswith("scan:mci"):
             import mcihosts
             if act == "scan:mcion":
                 db.set_setting("mci_hosts_on", "0" if mcihosts.enabled() else "1")
+            if act == "scan:mciadd":
+                if len(mcihosts.extra_panels()) >= mcihosts.MAX_EXTRA:
+                    await bot.send(chat_id, "❌ بیشتر از این نمی‌شه پنل اضافه کرد؛ اول یکی رو حذف کن.", kb([[("⬅️ برگشت", "a:scan:mci")]]))
+                    return
+                pending[uid] = "__mcipanel"
+                await bot.send(chat_id, "➕ <b>افزودن پنل مرزبان</b>\n\nسه خط بفرست (آدرس، یوزرنیم و پسورد ادمین <b>sudo</b>):\n\n"
+                                        "<code>https://panel2.example.com/dashboard\nadmin\npassword</code>\n\n"
+                                        "🔒 پیامت بعد از خوندن پاک می‌شه. برای لغو /cancel")
+                return
+            if act.startswith("scan:mcidel:"):
+                mcihosts.remove_panel(int(act.rsplit(":", 1)[1] or -1))
             note = ""
             if act == "scan:mcirun":
                 try:
-                    st, ch = await mcihosts.update(freevpn.FREE, force=True)
-                    note = "\n\n" + _mci_text(st, ch)
+                    st, res = await mcihosts.update(force=True)
+                    note = "\n\n" + _mci_text(st, res, True)
                 except Exception as e:
                     note = "\n\n❌ " + esc(str(e)[:300])
             try:
-                sl, picked = await mcihosts.status(freevpn.FREE)
+                pl, picked = await mcihosts.status()
                 t = ("📶 <b>کانفیگ‌های فستلی همراه اول</b> — " + ("✅ روشن" if mcihosts.enabled() else "⏸ خاموش") + "\n\n"
                      "بعد از هر اسکن فستلیِ همراه اول، از ۴ اسکن آخر، ۲ IP اولِ لیستِ هر کدوم (فقط رنج <code>90.98</code>) "
-                     "می‌شینه جای آدرس ۸ هاستی از Host Settings پنل که آدرسشون یه IP با <code>90.98</code> هست.\n\n"
-                     "<b>هاست‌های پنل (اسلات‌ها):</b>\n" +
-                     ("\n".join("%d. %s — <code>%s</code>" % (i + 1, esc(r), a) for i, (r, a) in enumerate(sl)) or
-                      "❌ هیچ هاستی با آدرس 90.98.x.x پیدا نشد. توی پنل، آدرس ۸ هاست فستلی رو یه بار دستی بذار روی یه IP از 90.98 تا ربات بشناسدشون.") +
-                     "\n\n<b>IPهای انتخاب‌شده از اسکن‌ها:</b>\n" +
-                     ("\n".join("<code>%s</code>" % ip for ip in picked) or "هنوز اسکن همراه اولی با IP 90.98 نیومده.") + note)
+                     "می‌شینه جای آدرس هاست‌هایی از Host Settings <b>همه‌ی پنل‌ها</b> که آدرسشون یه IP با <code>90.98</code> هست (هر پنل تا ۸ تا).\n")
+                if not pl:
+                    t += "\n❌ هیچ پنلی تنظیم نشده."
+                for k, (name, sl) in enumerate(pl):
+                    t += "\n🖥 <b>پنل %d</b> — <code>%s</code>%s\n" % (k + 1, esc(name), " (.env)" if k == 0 and freevpn.FREE else "")
+                    if isinstance(sl, str):
+                        t += "   ❌ " + esc(sl) + "\n"
+                    elif not sl:
+                        t += "   ⚠️ هاستی با آدرس 90.98.x.x نیست؛ آدرس ۸ هاست فستلی رو یه بار دستی بذار روی یه IP از 90.98.\n"
+                    else:
+                        t += "\n".join("   %d. %s — <code>%s</code>" % (i + 1, esc(r), a) for i, (r, a) in enumerate(sl)) + "\n"
+                t += ("\n<b>IPهای انتخاب‌شده از اسکن‌ها:</b>\n" +
+                      ("\n".join("<code>%s</code>" % ip for ip in picked) or "هنوز اسکن همراه اولی با IP 90.98 نیومده.") + note)
             except Exception as e:
                 t = "📶 <b>کانفیگ‌های فستلی همراه اول</b>\n\n❌ " + esc(str(e)[:300]) + note
-            await bot.send(chat_id, t, kb([[("🔄 آپدیت همین الان", "a:scan:mcirun")],
-                                           [("⏸ خاموش کردن" if mcihosts.enabled() else "▶️ روشن کردن", "a:scan:mcion")],
-                                           [("⬅️ اسکنر", "a:scan")]]))
+            if len(t) > 4000:
+                t = t[:3990] + "…"
+            off = 1 if freevpn.FREE else 0
+            rows = [[("🔄 آپدیت همین الان", "a:scan:mcirun")], [("➕ افزودن پنل", "a:scan:mciadd")]]
+            rows += [[("🗑 حذف پنل %d (%s)" % (i + 1 + off, mcihosts.urlparse(p["url"]).hostname), "a:scan:mcidel:%d" % i)]
+                     for i, p in enumerate(mcihosts.extra_panels())]
+            rows += [[("⏸ خاموش کردن" if mcihosts.enabled() else "▶️ روشن کردن", "a:scan:mcion")], [("⬅️ اسکنر", "a:scan")]]
+            await bot.send(chat_id, t, kb(rows))
             return
         asks = {"scan:cf": ("__scancf", "☁️ لینک کانفیگ <b>کلودفلر</b> رو بفرست (vless / vmess / trojan).\n"
                                          "اسکنر کلودفلر با این کانفیگ IPها رو واقعاً تست می‌کنه. کاربرها فقط «کانفیگ NF VPN» می‌بینن، خود کانفیگ نشون داده نمی‌شه.\n\nبرای لغو /cancel"),
@@ -979,6 +1002,41 @@ async def on_message(m):
             db.set_setting("vip_text", "" if t in ("پیش‌فرض", "پیشفرض", "default") else t[:1500])
         pending.pop(uid, None)
         await bot.send(chat_id, "✅ ذخیره شد؛ دفعه‌ی بعد که کاربرها برنامه رو باز کنن اعمال می‌شه.", kb([[("⬅️ اشتراک پولی", "a:vip")]]))
+        return
+    if uid in pending and is_admin(uid) and pending[uid] == "__mcipanel":
+        import mcihosts
+        back = kb([[("⬅️ برگشت", "a:scan:mci")]])
+        if text.startswith("/cancel"):
+            pending.pop(uid, None)
+            await bot.send(chat_id, "لغو شد.", back)
+            return
+        try:  # has a password in it: don't leave it in the chat
+            await bot.call("deleteMessage", chat_id=chat_id, message_id=m["message_id"])
+        except TgError:
+            pass
+        parts = [x.strip() for x in text.strip().splitlines() if x.strip()]
+        try:
+            if len(parts) != 3:
+                raise ValueError("lines")
+            url = mcihosts.clean_url(parts[0])
+        except ValueError:
+            await bot.send(chat_id, "❌ باید دقیقاً سه خط باشه: آدرس پنل (با https://)، یوزرنیم، پسورد. دوباره بفرست یا /cancel")
+            return
+        try:
+            n = await mcihosts.test_panel(url, parts[1], parts[2])
+        except Exception as e:
+            await bot.send(chat_id, "❌ به این پنل وصل نشد: " + esc(str(e)[:300]) + "\n\nدوباره بفرست یا /cancel")
+            return
+        try:
+            mcihosts.add_panel(url, parts[1], parts[2])
+        except ValueError:
+            pending.pop(uid, None)
+            await bot.send(chat_id, "❌ بیشتر از این نمی‌شه پنل اضافه کرد.", back)
+            return
+        pending.pop(uid, None)
+        await bot.send(chat_id, "✅ پنل <code>" + esc(url) + "</code> اضافه شد.\n" +
+                       ("%d هاست با آدرس 90.98 پیدا شد." % n if n else "⚠️ هنوز هاستی با آدرس 90.98.x.x نداره؛ آدرس هاست‌های فستلی رو یه بار دستی روی یه IP از 90.98 بذار."),
+                       kb([[("🔄 آپدیت همین الان", "a:scan:mcirun")], [("⬅️ برگشت", "a:scan:mci")]]))
         return
     if uid in pending and is_admin(uid) and pending[uid] in ("__cftok", "__cfname"):
         import cfdns, scanner
@@ -1865,29 +1923,38 @@ async def polling():
             await asyncio.sleep(3)
 
 
-def _mci_text(st, changes):
-    if st == "updated":
-        return "✅ IPهای پنل عوض شد:\n" + "\n".join("%s: <code>%s</code> ← <code>%s</code>" % (esc(r), n, o) for r, o, n in changes)
-    return {"same": "✔️ IPهای پنل همین الان هم به‌روزن.", "noip": "⚠️ هنوز IP 90.98 از اسکن‌های همراه اول نیومده.",
-            "noslot": "⚠️ هیچ هاستی با آدرس 90.98.x.x توی پنل پیدا نشد.", "off": "⏸ خاموشه.",
-            "wait": "⏳ کمتر از ۲ دقیقه پیش آپدیت شده."}.get(st, st)
+def _mci_text(st, res, all_panels=False):
+    """res: [(panel name, status, changes or error), …] from mcihosts.update(). all_panels=False: only changes and errors."""
+    if st != "done":
+        return {"noip": "⚠️ هنوز IP 90.98 از اسکن‌های همراه اول نیومده.", "nopanel": "⚠️ هیچ پنلی تنظیم نشده.",
+                "off": "⏸ خاموشه.", "wait": "⏳ کمتر از ۲ دقیقه پیش آپدیت شده."}.get(st, st)
+    out = []
+    for name, s2, ch in res:
+        head = "🖥 <b>" + esc(name) + "</b>: "
+        if s2 == "updated":
+            out.append(head + "✅ عوض شد\n" + "\n".join("   %s: <code>%s</code> ← <code>%s</code>" % (esc(r), n, o) for r, o, n in ch))
+        elif s2 == "error":
+            out.append(head + "❌ " + esc(ch))
+        elif all_panels:
+            out.append(head + ("✔️ به‌روزه" if s2 == "same" else "⚠️ هاستی با آدرس 90.98.x.x نیست"))
+    return "\n".join(out)
 
 
 async def _mci_update():
-    """Runs in the background after an MCI Fastly scan, so the app's request isn't kept waiting on the panel."""
+    """Runs in the background after an MCI Fastly scan, so the app's request isn't kept waiting on the panels."""
     import mcihosts
     try:
-        st, changes = await mcihosts.update(freevpn.FREE)
+        st, res = await mcihosts.update()
     except Exception as e:
         log.warning("mci hosts: %s", e)
-        st, changes = "error", []
-        t = "⚠️ آپدیت کانفیگ‌های فستلی همراه اول نشد: " + esc(str(e)[:300])
-    else:
-        if st != "updated":
-            return
-        t = "📶 <b>کانفیگ‌های فستلی همراه اول</b>\n" + _mci_text(st, changes)
-    if db.get_setting("scan_notify", "1") == "0" and st == "updated":
         return
+    if st != "done":
+        return
+    changed = any(x[1] == "updated" for x in res)
+    failed = any(x[1] == "error" for x in res)
+    if not failed and (not changed or db.get_setting("scan_notify", "1") == "0"):
+        return
+    t = "📶 <b>کانفیگ‌های فستلی همراه اول</b>\n" + _mci_text(st, res)
     for a in C.ADMIN_IDS:
         try:
             await bot.send(a, t, kb([[("📶 وضعیت", "a:scan:mci")]]))
