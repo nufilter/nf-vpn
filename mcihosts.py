@@ -47,13 +47,13 @@ def in_range(ip):
     return a.version == 4 and a in NET
 
 
-def pick(n=SLOTS):
-    """The IPs to put into the slots, best/newest first."""
+def pick(n=SLOTS, per_scan=PER_SCAN):
+    """The newest MCI 90.98 IPs, best/newest first: the first per_scan of each scan (newest scan first) until n."""
     out = []
     for ips in db.clean_recent_reports("fastly", MCI_ASN):
         took = 0
         for ip in ips:
-            if took >= PER_SCAN or len(out) >= n:
+            if took >= per_scan or len(out) >= n:
                 break
             if in_range(ip) and ip not in out:
                 out.append(ip)
@@ -191,12 +191,52 @@ async def update(force=False, plist=None):
         return "done", out
 
 
+# ---------- the DNS name on the configs ----------
+def fastly_hosts(hosts, dom):
+    """[(tag, index, host)] whose address is a Fastly IP (any range) or already the DNS name."""
+    import scanner
+    out = []
+    for tag, lst in (hosts or {}).items():
+        for i, h in enumerate(lst or []):
+            ad = str((h or {}).get("address") or "").strip().lower() if isinstance(h, dict) else ""
+            if ad and (ad == dom or scanner.valid_ip("fastly", ad)):
+                out.append((tag, i, h))
+    return out
+
+
+async def put_domain(dom, plist=None):
+    """Sets the address of every Fastly host on every panel to dom (SNI, host, port… unchanged), then stops the
+    per-IP slot swapping (the DNS name does that job now). Returns [(panel name, changed count or error text)]."""
+    dom = dom.strip().lower().rstrip(".")
+    out = []
+    for name, p in (panels() if plist is None else plist):
+        try:
+            hosts = await p.get_hosts()
+            n = 0
+            for tag, i, h in fastly_hosts(hosts, dom):
+                if h.get("address") != dom:
+                    hosts[tag][i]["address"] = dom
+                    n += 1
+            if n:
+                await p.set_hosts(hosts)
+            out.append((name, n))
+        except Exception as e:
+            out.append((name, str(e)[:200]))
+    if any(isinstance(x, int) for _, x in out):
+        db.set_setting("mci_hosts_on", "0")
+    return out
+
+
 async def status():
     """([(panel name, [(remark, address)] or error text)], picked IPs) for the admin menu."""
+    import cfdns
+    dom = cfdns.name()
     out = []
     for name, p in panels():
         try:
-            out.append((name, [(h.get("remark") or tag, h["address"]) for tag, _, h in slots(await p.get_hosts())]))
+            hs = await p.get_hosts()
+            sl = slots(hs) or [x for x in fastly_hosts(hs, dom) if x[2].get("address") == dom][:20]
+            out.append((name, [(h.get("remark") or tag, h["address"]) for tag, _, h in sl]))
         except Exception as e:
             out.append((name, str(e)[:200]))
     return out, pick()

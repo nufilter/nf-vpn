@@ -556,7 +556,20 @@ async def admin_cb(chat_id, uid, msg_id, act):
                 return
             if act.startswith("scan:mcidel:"):
                 mcihosts.remove_panel(int(act.rsplit(":", 1)[1] or -1))
+            if act == "scan:mcidom":
+                import cfdns
+                await bot.send(chat_id, "🌐 آدرس <b>همه‌ی کانفیگ‌های فستلیِ همه‌ی پنل‌ها</b> (هاست‌هایی که آدرسشون IP فستلیه) بشه "
+                                        "<code>" + esc(cfdns.name()) + "</code>؟\n\nSNI، هاست، پورت و اسم کانفیگ‌ها عوض نمی‌شه. "
+                                        "بعدش جابه‌جایی تک‌تک IPها توی پنل خاموش می‌شه، چون IPها از طریق DNS عوض می‌شن.",
+                               kb([[("✅ آره، انجام بده", "a:scan:mcidomok")], [("❌ نه", "a:scan:mci")]]))
+                return
             note = ""
+            if act == "scan:mcidomok":
+                import cfdns
+                res = await mcihosts.put_domain(cfdns.name())
+                note = "\n\n🌐 <b>" + esc(cfdns.name()) + "</b> روی کانفیگ‌ها:\n" + "\n".join(
+                    "🖥 %s: %s" % (esc(n), ("✅ %d هاست عوض شد" % x if x else "✔️ از قبل روی دامنه بود") if isinstance(x, int) else "❌ " + esc(x))
+                    for n, x in res)
             if act == "scan:mcirun":
                 try:
                     st, res = await mcihosts.update(force=True)
@@ -575,7 +588,7 @@ async def admin_cb(chat_id, uid, msg_id, act):
                     if isinstance(sl, str):
                         t += "   ❌ " + esc(sl) + "\n"
                     elif not sl:
-                        t += "   ⚠️ هاستی با آدرس 90.98.x.x نیست؛ آدرس ۸ هاست فستلی رو یه بار دستی بذار روی یه IP از 90.98.\n"
+                        t += "   ⚠️ هاست فستلی‌ای (آدرس 90.98.x.x یا ساب‌دامین) پیدا نشد.\n"
                     else:
                         t += "\n".join("   %d. %s — <code>%s</code>" % (i + 1, esc(r), a) for i, (r, a) in enumerate(sl)) + "\n"
                 t += ("\n<b>IPهای انتخاب‌شده از اسکن‌ها:</b>\n" +
@@ -585,7 +598,8 @@ async def admin_cb(chat_id, uid, msg_id, act):
             if len(t) > 4000:
                 t = t[:3990] + "…"
             off = 1 if freevpn.FREE else 0
-            rows = [[("🔄 آپدیت همین الان", "a:scan:mcirun")], [("➕ افزودن پنل", "a:scan:mciadd")]]
+            rows = [[("🔄 آپدیت همین الان", "a:scan:mcirun")], [("🌐 گذاشتن ساب‌دامین روی کانفیگ‌های فستلی", "a:scan:mcidom")],
+                    [("➕ افزودن پنل", "a:scan:mciadd")]]
             rows += [[("🗑 حذف پنل %d (%s)" % (i + 1 + off, mcihosts.urlparse(p["url"]).hostname), "a:scan:mcidel:%d" % i)]
                      for i, p in enumerate(mcihosts.extra_panels())]
             rows += [[("⏸ خاموش کردن" if mcihosts.enabled() else "▶️ روشن کردن", "a:scan:mcion")], [("⬅️ اسکنر", "a:scan")]]
@@ -611,6 +625,17 @@ async def admin_cb(chat_id, uid, msg_id, act):
                 "<b>Edit zone DNS</b> ← توی Zone Resources دامنه‌ی <b>خودت</b> رو انتخاب کن ← Create.\n\n"
                 "🔒 پیامت بعد از خوندن پاک می‌شه. برای لغو /cancel") if act == "scan:cftok" else (
                 "🌐 اسم دامنه‌ای که IPها پشتش قرار بگیرن رو بفرست (الان: <code>" + esc(cfdns.name()) + "</code>).\n\nبرای لغو /cancel"))
+            return
+        if act == "scan:cfmode":
+            db.set_setting("cf_dns_mode", "asn" if db.get_setting("cf_dns_mode", "mci") != "asn" else "mci")
+        if act == "scan:cfsync":
+            import cfdns
+            try:
+                st, added, removed = await cfdns.sync_mci(force=True)
+                t = _dns_text(st, added, removed)
+            except Exception as e:
+                t = "❌ " + esc(str(e)[:300])
+            await bot.send(chat_id, t, kb([[("🔍 وضعیت DNS", "a:scan:dns")], [("⬅️ اسکنر", "a:scan")]]))
             return
         if act == "scan:cfon":
             db.set_setting("cf_dns_on", "0" if db.get_setting("cf_dns_on", "1") != "0" else "1")
@@ -655,7 +680,8 @@ async def admin_cb(chat_id, uid, msg_id, act):
              "🌐 دامنه‌ی IP تمیز: <code>" + esc(scanner.domain()) + "</code>\n"
              "🔢 تعداد IP برای جایگزینی: " + str(scanner.count()) + "\n"
              "🔔 ارسال IPهای تمیز پیدا‌شده برای شما: " + ("خاموش" if db.get_setting("scan_notify", "1") == "0" else "روشن") + "\n\n"
-             "🌐 <b>DNS خودکار</b> (بهترین IP فستلی هر اپراتور پشت <code>" + esc(__import__("cfdns").name()) + "</code>، بدون پروکسی): " +
+             "🌐 <b>DNS خودکار</b> (" + ("۲۰ IP فستلیِ 90.98 همراه اول: ۴ تای اولِ ۵ اسکن آخر" if db.get_setting("cf_dns_mode", "mci") != "asn" else "بهترین IP فستلی هر اپراتور") +
+             " پشت <code>" + esc(__import__("cfdns").name()) + "</code>، بدون پروکسی): " +
              ("❌ توکن کلودفلر تنظیم نشده" if not __import__("cfdns").token() else "⏸ خاموش" if db.get_setting("cf_dns_on", "1") == "0" else "✅ روشن"))
         rows = [[("☁️ تنظیم کانفیگ کلودفلر", "a:scan:cf")]]
         if cf:
@@ -665,6 +691,8 @@ async def admin_cb(chat_id, uid, msg_id, act):
                  [("📶 کانفیگ‌های فستلی همراه اول (پنل)", "a:scan:mci")],
                  [("🔑 توکن کلودفلر", "a:scan:cftok"), ("🌐 دامنه‌ی DNS", "a:scan:cfname")],
                  [("🔍 وضعیت DNS", "a:scan:dns"), ("⏸ خاموش کردن DNS" if db.get_setting("cf_dns_on", "1") != "0" else "▶️ روشن کردن DNS", "a:scan:cfon")],
+                 [("🎯 حالت DNS: " + ("۲۰ IP همراه اول" if db.get_setting("cf_dns_mode", "mci") != "asn" else "هر اپراتور یکی"), "a:scan:cfmode"),
+                  ("🔄 همگام‌سازی DNS", "a:scan:cfsync")],
                  [("🔕 خاموش کردن گزارش‌ها" if db.get_setting("scan_notify", "1") != "0" else "🔔 روشن کردن گزارش‌ها", "a:scan:ntf")],
                  [("⬅️ برگشت", "adm")]]
         await bot.send(chat_id, t, kb(rows))
@@ -1962,11 +1990,43 @@ async def _mci_update():
             pass
 
 
+def _dns_text(st, added, removed):
+    import cfdns
+    if st == "synced":
+        return ("🌐 <code>" + esc(cfdns.name()) + "</code> به‌روز شد" +
+                ("\n➕ " + " ".join("<code>%s</code>" % ip for ip in added) if added else "") +
+                ("\n➖ " + " ".join("<code>%s</code>" % ip for ip in removed) if removed else ""))
+    return {"same": "✔️ DNS همین الان هم به‌روزه.", "noip": "⚠️ هنوز IP 90.98 از اسکن‌های همراه اول نیومده.",
+            "throttled": "⏳ کمتر از یه دقیقه پیش آپدیت شده.", "skipped": "⏸ DNS خاموشه یا حالتش «هر اپراتور» هست."}.get(st, st)
+
+
+async def _dns_sync():
+    """Background: after an MCI Fastly scan, the DNS name gets exactly the newest 20 MCI IPs."""
+    import cfdns
+    try:
+        st, added, removed = await cfdns.sync_mci()
+    except Exception as e:
+        log.warning("dns mci: %s", e)
+        st, t = "error", "⚠️ آپدیت DNS نشد: " + esc(str(e)[:300])
+    else:
+        if st != "synced" or db.get_setting("scan_notify", "1") == "0":
+            return
+        t = _dns_text(st, added, removed)
+    for a in C.ADMIN_IDS:
+        try:
+            await bot.send(a, t, kb([[("🔍 وضعیت DNS", "a:scan:dns")]]))
+        except TgError:
+            pass
+
+
 async def on_cleanips(kind, asn, isp, note, rows):
     """A user's scan found clean IPs: tell the admins, grouped by provider and operator."""
     import scanner, cfdns, mcihosts
-    if kind == "fastly" and asn == mcihosts.MCI_ASN and mcihosts.enabled():
-        asyncio.create_task(_mci_update())
+    if kind == "fastly" and asn == mcihosts.MCI_ASN:
+        if mcihosts.enabled():
+            asyncio.create_task(_mci_update())
+        if cfdns.enabled() and cfdns.mode() == "mci":
+            asyncio.create_task(_dns_sync())
     dns = ""
     if kind == "fastly" and rows:  # the operator's record on the DNS name now points at its newest best IP
         try:
