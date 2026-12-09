@@ -680,7 +680,7 @@ async def admin_cb(chat_id, uid, msg_id, act):
              "🌐 دامنه‌ی IP تمیز: <code>" + esc(scanner.domain()) + "</code>\n"
              "🔢 تعداد IP برای جایگزینی: " + str(scanner.count()) + "\n"
              "🔔 ارسال IPهای تمیز پیدا‌شده برای شما: " + ("خاموش" if db.get_setting("scan_notify", "1") == "0" else "روشن") + "\n\n"
-             "🌐 <b>DNS خودکار</b> (" + ("۲۰ IP فستلیِ 90.98 همراه اول: ۴ تای اولِ ۵ اسکن آخر" if db.get_setting("cf_dns_mode", "mci") != "asn" else "بهترین IP فستلی هر اپراتور") +
+             "🌐 <b>DNS خودکار</b> (" + ("۱۰ IP فستلیِ 90.98 همراه اول: ۲ تای اولِ ۵ اسکن آخر" if db.get_setting("cf_dns_mode", "mci") != "asn" else "بهترین IP فستلی هر اپراتور") +
              " پشت <code>" + esc(__import__("cfdns").name()) + "</code>، بدون پروکسی): " +
              ("❌ توکن کلودفلر تنظیم نشده" if not __import__("cfdns").token() else "⏸ خاموش" if db.get_setting("cf_dns_on", "1") == "0" else "✅ روشن"))
         rows = [[("☁️ تنظیم کانفیگ کلودفلر", "a:scan:cf")]]
@@ -691,7 +691,7 @@ async def admin_cb(chat_id, uid, msg_id, act):
                  [("📶 کانفیگ‌های فستلی همراه اول (پنل)", "a:scan:mci")],
                  [("🔑 توکن کلودفلر", "a:scan:cftok"), ("🌐 دامنه‌ی DNS", "a:scan:cfname")],
                  [("🔍 وضعیت DNS", "a:scan:dns"), ("⏸ خاموش کردن DNS" if db.get_setting("cf_dns_on", "1") != "0" else "▶️ روشن کردن DNS", "a:scan:cfon")],
-                 [("🎯 حالت DNS: " + ("۲۰ IP همراه اول" if db.get_setting("cf_dns_mode", "mci") != "asn" else "هر اپراتور یکی"), "a:scan:cfmode"),
+                 [("🎯 حالت DNS: " + ("۱۰ IP همراه اول" if db.get_setting("cf_dns_mode", "mci") != "asn" else "هر اپراتور یکی"), "a:scan:cfmode"),
                   ("🔄 همگام‌سازی DNS", "a:scan:cfsync")],
                  [("🔕 خاموش کردن گزارش‌ها" if db.get_setting("scan_notify", "1") != "0" else "🔔 روشن کردن گزارش‌ها", "a:scan:ntf")],
                  [("⬅️ برگشت", "adm")]]
@@ -2001,7 +2001,7 @@ def _dns_text(st, added, removed):
 
 
 async def _dns_sync():
-    """Background: after an MCI Fastly scan, the DNS name gets exactly the newest 20 MCI IPs."""
+    """Background: after an MCI Fastly scan, the DNS name gets exactly the newest 10 MCI IPs."""
     import cfdns
     try:
         st, added, removed = await cfdns.sync_mci()

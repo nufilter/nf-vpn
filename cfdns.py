@@ -1,7 +1,7 @@
 """Keeps a Cloudflare DNS name (e.g. ipfast.example.com) pointing at clean Fastly IPs. Two modes (set in the bot):
 
-  mci (default): the name always points at the newest Hamrah-e Aval (MCI) IPs in 90.98.x.x — the first 4 IPs of
-       each of the last 5 MCI scans = 20 records (sync_mci). Other operators' scans don't change the name.
+  mci (default): the name always points at the newest Hamrah-e Aval (MCI) IPs in 90.98.x.x — the first 2 IPs of
+       each of the last 5 MCI scans = 10 records (sync_mci). Other operators' scans don't change the name.
   asn: one record per operator, pointing at that operator's newest best IP (update).
 
 One A record per operator (DNS only, not proxied). Every record this module creates carries the comment
@@ -42,7 +42,7 @@ def mode():
     return "asn" if db.get_setting("cf_dns_mode", "mci") == "asn" else "mci"
 
 
-MCI_N, MCI_PER_SCAN = 20, 4
+MCI_N, MCI_PER_SCAN = 10, 2
 
 
 def _h():
