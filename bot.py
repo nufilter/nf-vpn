@@ -2221,7 +2221,9 @@ async def auto_fix_loop():
             if db.get_setting("fix_auto", "1") != "0":
                 for name, p in mcihosts.panels():
                     if p.url in done:
+                        log.info("auto fix: %s already done", name)
                         continue
+                    log.info("auto fix: %s starting", name)
                     lines = []
                     for a in C.ADMIN_IDS:
                         try:
@@ -2244,11 +2246,12 @@ async def auto_fix_loop():
                     except Exception as e:
                         lines.append("❌ <code>%s</code>: %s (یه ساعت دیگه دوباره امتحان می‌کنم)" % (esc(name), esc(str(e)[:200])))
                     db.set_setting("fix_auto_done", json.dumps(sorted(done)))
+                    log.info("auto fix: %s -> %s", name, re.sub(r"<[^>]+>", "", " | ".join(lines)))
                     for a in C.ADMIN_IDS:
                         try:
                             await bot.send(a, "🛠 " + "\n".join(lines), kb([[("🛠 منوی پنل‌ها", "a:fix")]]))
-                        except TgError:
-                            pass
+                        except TgError as e:
+                            log.warning("auto fix: message to %s: %s", a, e)
         except Exception as e:
             log.warning("auto fix: %s", e)
         await asyncio.sleep(3600)

@@ -68,6 +68,10 @@ async def backup(panel):
     if not os.path.exists(base):
         _write(base, data)
     path = os.path.join(DIR, "%s_%d.json" % (s, data["at"]))
+    n = 1
+    while os.path.exists(path):  # two backups in the same second must not overwrite each other
+        path = os.path.join(DIR, "%s_%d-%d.json" % (s, data["at"], n))
+        n += 1
     _write(path, data)
     old = sorted(f for f in os.listdir(DIR) if f.startswith(s + "_") and not f.endswith("_base.json") and f.endswith(".json"))
     for f in old[:-KEEP]:
