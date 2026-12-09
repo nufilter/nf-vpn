@@ -559,6 +559,8 @@ async def admin_cb(chat_id, uid, msg_id, act):
                 q, yes = "↩️ " + pname(i) + " برگرده به پشتیبان اولیه (کانفیگ هسته و هاست‌ها)؟", "a:fix:rsyes:%d" % i
             await bot.send(chat_id, q, kb([[("✅ آره", yes)], [("❌ نه", "a:fix")]]))
             return
+        if act == "fix:auto":
+            db.set_setting("fix_auto", "0" if db.get_setting("fix_auto", "1") != "0" else "1")
         if act == "fix:bk":
             out = []
             for i, (name, p) in enumerate(pl):
@@ -613,13 +615,15 @@ async def admin_cb(chat_id, uid, msg_id, act):
         t = ("🛠 <b>جمنای، کپچا، تبلیغات، اینستا</b>\n\n"
              "• گوگل و جمنای (و کپچای گوگل) از Cloudflare WARP\n• اینستاگرام از WARP (مشکل بی‌صدا بودن کلیپ‌ها)\n"
              "• بستن سرورهای تبلیغات و ردیاب (تبلیغ صوتی اسپاتیفای و ساندکلاد، تبلیغات گوگل)\n"
-             "• قبل از هر تغییر پشتیبان گرفته می‌شه؛ «پشتیبان اولیه» حالتِ قبل از اولین تغییر رباته و هیچ‌وقت پاک نمی‌شه.\n")
+             "• قبل از هر تغییر پشتیبان گرفته می‌شه؛ «پشتیبان اولیه» حالتِ قبل از اولین تغییر رباته و هیچ‌وقت پاک نمی‌شه.\n"
+             "• اعمال خودکار (یه بار برای هر پنل، پنل‌های جدید هم): " + ("✅ روشن" if db.get_setting("fix_auto", "1") != "0" else "⏸ خاموش") + "\n")
         for i, (name, p) in enumerate(pl):
             path, data = panelfix.base_backup(p.url)
             t += "\n🖥 " + pname(i) + " — " + (("💾 پشتیبان اولیه: " + time.strftime("%Y-%m-%d %H:%M", time.localtime(data["at"]))) if data else "بدون پشتیبان")
         if not pl:
             t += "\n❌ هیچ پنلی نیست (پنل‌ها از منوی اسکنر ← کانفیگ‌های فستلی همراه اول اضافه می‌شن)."
-        rows = [[("💾 پشتیبان‌گیری از همه", "a:fix:bk")], [("🛠 اعمال روی همه‌ی پنل‌ها", "a:fix:go")]]
+        rows = [[("💾 پشتیبان‌گیری از همه", "a:fix:bk")], [("🛠 اعمال روی همه‌ی پنل‌ها", "a:fix:go")],
+                [("⏸ خاموش کردن اعمال خودکار" if db.get_setting("fix_auto", "1") != "0" else "▶️ روشن کردن اعمال خودکار", "a:fix:auto")]]
         rows += [[("↩️ برگردوندن پنل %d به پشتیبان اولیه" % (i + 1), "a:fix:rs:%d" % i)] for i in range(len(pl)) if panelfix.base_backup(pl[i][1].url)[1]]
         if len(pl) > 1:
             rows.append([("↩️ برگردوندن همه به پشتیبان اولیه", "a:fix:rsall")])
@@ -2205,6 +2209,45 @@ async def maintenance():
         await asyncio.sleep(6 * 3600)
 
 
+async def auto_fix_loop():
+    """Once per panel, by itself: back up the panel (file sent to the admins), then apply the fixes (Gemini/captcha and
+    Instagram via WARP, ad blocking). Panels added later get it too. Off with the switch in the 🛠 menu."""
+    import mcihosts, panelfix
+    await asyncio.sleep(60)
+    while True:
+        try:
+            done = set(json.loads(db.get_setting("fix_auto_done", "[]") or "[]"))
+            if db.get_setting("fix_auto", "1") != "0":
+                for name, p in mcihosts.panels():
+                    if p.url in done:
+                        continue
+                    lines = []
+                    try:
+                        await panelfix.backup(p)
+                        base = panelfix.base_backup(p.url)[0]
+                        for a in C.ADMIN_IDS:
+                            try:
+                                await bot.send_document(a, base, filename=os.path.basename(base),
+                                                        caption="💾 پشتیبان اولیه‌ی " + esc(name) + " (برای برگردوندن: منوی 🛠)")
+                            except Exception:
+                                pass
+                        ok, why = await panelfix.apply(p)
+                        lines.append(("✅ جمنای/کپچا، اینستا و بستن تبلیغات روی <code>%s</code> اعمال شد." % esc(name)) if ok else
+                                     ("⚠️ روی <code>%s</code> اعمال نشد و به پشتیبان برگشت: %s" % (esc(name), esc(why))))
+                        done.add(p.url)
+                    except Exception as e:
+                        lines.append("❌ <code>%s</code>: %s (یه ساعت دیگه دوباره امتحان می‌کنم)" % (esc(name), esc(str(e)[:200])))
+                    db.set_setting("fix_auto_done", json.dumps(sorted(done)))
+                    for a in C.ADMIN_IDS:
+                        try:
+                            await bot.send(a, "🛠 " + "\n".join(lines), kb([[("🛠 منوی پنل‌ها", "a:fix")]]))
+                        except TgError:
+                            pass
+        except Exception as e:
+            log.warning("auto fix: %s", e)
+        await asyncio.sleep(3600)
+
+
 async def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     if not bot:
@@ -2226,7 +2269,7 @@ async def main():
         import bgs
         asyncio.ensure_future(bgs.seed())
         await check_join_rights()
-        await asyncio.gather(polling(), maintenance(), proxy_loop(), web_loop(), stats_loop())
+        await asyncio.gather(polling(), maintenance(), proxy_loop(), web_loop(), stats_loop(), auto_fix_loop())
 
 
 if __name__ == "__main__":
