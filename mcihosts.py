@@ -130,6 +130,8 @@ def panels():
     if freevpn.FREE:
         out.append((urlparse(freevpn.FREE.url).hostname or "panel", freevpn.FREE))
     for p in extra_panels():
+        if any(x.url == p["url"] for _, x in out):  # the same panel added twice (e.g. the .env one again)
+            continue
         out.append((urlparse(p["url"]).hostname or p["url"], panel_obj(p["url"], p["user"], p.get("pw", ""))))
     return out
 
