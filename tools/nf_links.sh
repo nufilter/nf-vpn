@@ -35,7 +35,7 @@ _NF_PCS = "$SHA"
 def _nf_enc(q, *a, **kw):
     if isinstance(q, dict) and "type" in q:
         q = {k: v for k, v in q.items() if k != "extra" and not (k in ("fp", "headerType") and not v)}
-        if _NF_PCS and q.get("security") == "tls":
+        if _NF_PCS and q.get("security") == "tls" and "cloudfront.net" not in (str(q.get("host", "")) + str(q.get("sni", ""))).lower():
             q = {k: v for k, v in q.items() if k not in ("allowInsecure", "insecure")}
             q.update({"pcs": _NF_PCS, "insecure": "0", "allowInsecure": "0"})
     return _nf_up.urlencode(q, *a, **kw)
